@@ -348,7 +348,14 @@ class IlsJupyterAssistantPersona(BasePersona):
 
                 # Return a custom error message to the model
                 return ToolMessage(
-                    content=f"Tool error: Please check your input and try again. ({str(e)})",
+                    # ILS: don't invite blind retries (upstream: "Please check
+                    # your input and try again").
+                    content=(
+                        f"Tool error: {e}\n"
+                        "Retry only if the error is caused by your input. If it "
+                        "is not, or if this error already occurred, stop and "
+                        "ask the user how to proceed."
+                    ),
                     tool_call_id=request.tool_call["id"]
                 )
 
