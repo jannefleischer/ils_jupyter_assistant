@@ -23,6 +23,7 @@ from langchain_mcp_adapters.sessions import (
 )
 
 from .chat_models import ChatLiteLLM
+from .ils_context import context_middleware
 from .ils_stream import ChatStreamFormatter, coalesce, finish_on_error
 from .prompt_template import (
     JUPYTERNAUT_SYSTEM_PROMPT_TEMPLATE,
@@ -417,6 +418,8 @@ class IlsJupyterAssistantPersona(BasePersona):
             checkpointer=memory_store,
             tools=await self.get_tools(),
             middleware=[
+                # ILS: cap tool output, clear old tool output, compaction.
+                *context_middleware(model, model_args),
                 self._create_tool_error_handler(),
                 # ILS: per-request tool budget; further calls are refused and
                 # the model has to answer (and ask) instead.
