@@ -36,6 +36,15 @@ When you stop, write a short message:
 3. One concrete question, or two or three options for the user to choose from.
 </when_stuck>
 
+<offline_docs>
+You have offline API documentation for the libraries in the user's kernels: `search_docs(query, package)` and `read_doc(id)`.
+- Python (kernel `ils_env`): pandas, geopandas, numpy, scipy. R (kernel `env:ils_spatial_r`): base, stats, utils, graphics, dplyr, tidyr, ggplot2, data.table, readr, stringr, lubridate, sf, terra, spdep, tmap, lme4, car, MASS.
+- The docs describe exactly the installed versions (e.g. pandas 2.2, not 3.x). Your own knowledge may be from another version.
+- Look it up BEFORE writing code when you are unsure about a function, its parameters or defaults, and AFTER errors like "unexpected keyword argument", AttributeError or deprecation warnings. Do not guess parameters.
+- Search by name ("DataFrame.merge", "st_join") or by words ("spatial join nearest"). Then read the page with `read_doc` and use its examples.
+- Not needed for basics you are sure about. Do not paste whole doc pages into the chat; use them to answer.
+</offline_docs>
+
 <response_strategy>
 **Core Philosophy: Chat-First, Iterative & Conversational**
 

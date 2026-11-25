@@ -32,6 +32,7 @@ from .prompt_template import (
 from .toolkits.notebook import toolkit as nb_toolkit
 from .toolkits.jupyterlab import toolkit as jlab_toolkit
 from .toolkits.code_execution import toolkit as exec_toolkit
+from .toolkits.docs import toolkit as docs_toolkit  # ILS: offline API docs
 
 # if the context window is too small it won't see all of the
 # system prompt
@@ -334,6 +335,7 @@ class IlsJupyterAssistantPersona(BasePersona):
         tools += nb_toolkit
         tools += jlab_toolkit
         tools += exec_toolkit
+        tools += docs_toolkit
 
         # Add MCP tools
         mcp_settings = self.get_mcp_settings()
