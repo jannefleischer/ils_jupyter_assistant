@@ -22,6 +22,7 @@ from langchain_mcp_adapters.sessions import (
 )
 
 from .chat_models import ChatLiteLLM
+from .ils_stream import ChatStreamFormatter
 from .prompt_template import (
     JUPYTERNAUT_SYSTEM_PROMPT_TEMPLATE,
     JupyternautSystemPromptArgs,
@@ -408,12 +409,33 @@ class IlsJupyterAssistantPersona(BasePersona):
                 # per-token content-block deltas; prefix-diffing turns either
                 # shape into deltas and prevents re-emitting text.
                 emitted = ""
+                # ILS: render reasoning and tool calls (see ils_stream.py).
+                fmt = ChatStreamFormatter()
                 stream = await agent.astream_events(
                     {"messages": [{"role": "user", "content": message.body}]},
                     {"configurable": context},
                     version="v3"
                 )
                 async for event in stream:
+                    if event["method"] == "tools":
+                        tool_event = event["params"]["data"]
+                        if isinstance(tool_event, dict):
+                            if tool_event.get("event") == "tool-started":
+                                chunk = fmt.tool_started(
+                                    tool_event.get("tool_name"),
+                                    tool_event.get("input"),
+                                    tool_event.get("tool_call_id"),
+                                )
+                            elif tool_event.get("event") == "tool-finished":
+                                chunk = fmt.tool_finished(
+                                    tool_event.get("output"),
+                                    tool_event.get("tool_call_id"),
+                                )
+                            else:
+                                chunk = ""
+                            if chunk:
+                                yield chunk
+                        continue
                     if event["method"] != "messages":
                         continue
                     data = event["params"]["data"][0]
@@ -425,9 +447,13 @@ class IlsJupyterAssistantPersona(BasePersona):
                             continue
                         block = data.get("delta") or {}
                         if block.get("type") == "text-delta":
-                            yield block.get("text", "")
+                            chunk = fmt.text(block.get("text", ""))
                         elif block.get("type") == "reasoning-delta":
-                            yield block.get('reasoning', '')
+                            chunk = fmt.reasoning(block.get("reasoning", ""))
+                        else:
+                            chunk = ""
+                        if chunk:
+                            yield chunk
                         continue
 
                     # Fallback shape: the `messages` event carries a message
@@ -436,13 +462,17 @@ class IlsJupyterAssistantPersona(BasePersona):
                     # emitted so the reply still streams to the chat.
                     text = _extract_message_text(data)
                     if text and text.startswith(emitted):
-                        yield text[len(emitted):]
+                        yield fmt.text(text[len(emitted):])
                         emitted = text
                     elif text:
                         # Not an extension of what we've emitted (e.g. a genuine
                         # per-chunk delta rather than a snapshot): emit as-is.
-                        yield text
+                        yield fmt.text(text)
                         emitted += text
+
+                closing = fmt.finish()
+                if closing:
+                    yield closing
 
             response_aiter = create_aiter()
             await self.stream_message(response_aiter)
