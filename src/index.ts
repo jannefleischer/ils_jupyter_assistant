@@ -38,7 +38,7 @@ export namespace CommandIDs {
  * button to the Jupyternaut persona in the persona controls.
  */
 const JUPYTERNAUT_PERSONA_ID =
-  'jupyter-ai-personas::jupyter_ai_jupyternaut::JupyternautPersona';
+  'jupyter-ai-personas::jupyter_ai_jupyternaut::IlsJupyterAssistantPersona';
 
 /**
  * Initialization data for the @jupyter-ai/jupyternaut extension.

@@ -1,1 +1,1 @@
-from .jupyternaut import JupyternautPersona
+from .jupyternaut import IlsJupyterAssistantPersona, JupyternautPersona

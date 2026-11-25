@@ -55,6 +55,10 @@ def _litellm_chat_models() -> list[str]:
     thousand entries), which is intentional — the model picker exposes the full
     range of models LiteLLM can talk to, not just a curated subset.
     """
+    # ILS: hide LiteLLM's catalog (thousands of cloud models without keys);
+    # the picker only offers "Default" and the custom (ILS) models.
+    return []
+
     try:
         import litellm
     except ImportError:
@@ -100,9 +104,10 @@ def _extract_message_text(message: Any) -> str:
     return ""
 
 
-class JupyternautPersona(BasePersona):
+class IlsJupyterAssistantPersona(BasePersona):
     """
-    The Jupyternaut persona, the main persona provided by Jupyter AI.
+    ILS Jupyter Assistant: ILS fork of the Jupyternaut persona.
+    Behaves like Jupyternaut, but its bash tool runs commands in a real shell.
     """
 
     def __init__(self, *args, **kwargs):
@@ -118,9 +123,9 @@ class JupyternautPersona(BasePersona):
     @property
     def defaults(self):
         return PersonaDefaults(
-            name="Jupyternaut",
+            name="ILS Jupyter Assistant",
             avatar_path=JUPYTERNAUT_AVATAR_PATH,
-            description="The standard agent provided by JupyterLab. Currently has no tools.",
+            description="ILS fork of Jupyternaut, the standard agent provided by JupyterLab.",
             system_prompt="...",
         )
 
@@ -471,3 +476,7 @@ class JupyternautPersona(BasePersona):
         if conn is not None:
             self.parent.event_loop.create_task(conn.close())
         await super().shutdown()
+
+
+# ILS: backwards-compatible alias (magics, extension_app, external imports).
+JupyternautPersona = IlsJupyterAssistantPersona

@@ -129,5 +129,5 @@ ignore = ["W002"]
 # See also: https://packaging.python.org/en/latest/specifications/entry-points/
 
 [project.entry-points."jupyter_ai.personas"]
-jupyternaut = "jupyter_ai_jupyternaut.jupyternaut.jupyternaut:JupyternautPersona"
+ils-jupyter-assistant = "jupyter_ai_jupyternaut.jupyternaut.jupyternaut:IlsJupyterAssistantPersona"
 ###############################################################################
