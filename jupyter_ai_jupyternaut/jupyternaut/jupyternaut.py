@@ -12,8 +12,9 @@ from jupyter_ai_persona_manager import (
 from jupyter_core.paths import jupyter_data_dir
 from jupyterlab_chat.models import Message
 from langchain.agents import create_agent
-from langchain.agents.middleware import wrap_tool_call
+from langchain.agents.middleware import ToolCallLimitMiddleware, wrap_tool_call
 from langchain.messages import ToolMessage
+from langgraph.errors import GraphRecursionError
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_mcp_adapters.sessions import (
   Connection,
@@ -34,6 +35,48 @@ from .toolkits.code_execution import toolkit as exec_toolkit
 # if the context window is too small it won't see all of the
 # system prompt
 DEFAULT_OLLAMA_NUM_CTX = 16384
+
+
+async def _ils_close_dangling_tool_calls(agent, config) -> None:
+    """ILS: after an aborted run, answer tool calls left without a result.
+
+    Otherwise the stored history ends with an assistant message whose tool calls
+    have no ToolMessage, and OpenAI-compatible APIs reject the next request.
+    """
+    try:
+        state = await agent.aget_state(config)
+        messages = state.values.get("messages", [])
+        answered = {m.tool_call_id for m in messages if isinstance(m, ToolMessage)}
+        dangling = [
+            call["id"]
+            for m in messages
+            for call in (getattr(m, "tool_calls", None) or [])
+            if call.get("id") and call["id"] not in answered
+        ]
+        if dangling:
+            await agent.aupdate_state(
+                config,
+                {"messages": [
+                    ToolMessage(
+                        content="Not executed: step limit reached, run stopped.",
+                        tool_call_id=call_id,
+                        status="error",
+                    )
+                    for call_id in dangling
+                ]},
+                as_node="tools",
+            )
+    except Exception:
+        # Best effort; the user still gets the stop message.
+        import logging
+        logging.getLogger(__name__).exception("ILS: could not close dangling tool calls")
+
+# ILS: tool calls per user request. Beyond this, further calls are refused and
+# the model must answer, so it asks the user instead of going in circles.
+ILS_MAX_TOOL_CALLS = int(os.environ.get("ILS_ASSISTANT_MAX_TOOL_CALLS", "40"))
+# ILS: graph steps per request (model + tool + middleware nodes, ~3-4 per tool
+# call). Only a backstop for models that ignore the tool budget.
+ILS_RECURSION_LIMIT = int(os.environ.get("ILS_ASSISTANT_RECURSION_LIMIT", "200"))
 
 # Sentinel model ID meaning "use Jupyternaut's configured default model" (the
 # `model_provider_id` config value, seeded from the `initial_language_model`
@@ -373,7 +416,14 @@ class IlsJupyterAssistantPersona(BasePersona):
             system_prompt=system_prompt,
             checkpointer=memory_store,
             tools=await self.get_tools(),
-            middleware=[self._create_tool_error_handler()],
+            middleware=[
+                self._create_tool_error_handler(),
+                # ILS: per-request tool budget; further calls are refused and
+                # the model has to answer (and ask) instead.
+                ToolCallLimitMiddleware(
+                    run_limit=ILS_MAX_TOOL_CALLS, exit_behavior="continue"
+                ),
+            ],
         )
 
     async def process_message(self, message: Message) -> None:
@@ -421,7 +471,8 @@ class IlsJupyterAssistantPersona(BasePersona):
                 emitted = ""
                 stream = await agent.astream_events(
                     {"messages": [{"role": "user", "content": message.body}]},
-                    {"configurable": context},
+                    # ILS: hard stop in case the model ignores the tool budget.
+                    {"configurable": context, "recursion_limit": ILS_RECURSION_LIMIT},
                     version="v3"
                 )
                 async for event in stream:
@@ -486,6 +537,14 @@ class IlsJupyterAssistantPersona(BasePersona):
             # one per token (each update re-renders the whole message).
             response_aiter = coalesce(finish_on_error(create_aiter(), fmt))
             await self.stream_message(response_aiter)
+        except GraphRecursionError:
+            # ILS: the step limit was hit; say so instead of a raw error.
+            self.log.warning("Agent hit the recursion limit (%s).", ILS_RECURSION_LIMIT)
+            await _ils_close_dangling_tool_calls(agent, {"configurable": context})
+            self.send_message(
+                "Ich habe zu viele Schritte gebraucht und hier angehalten. "
+                "Kannst du mir sagen, woran es hängt oder wie ich weitermachen soll?"
+            )
         except Exception as e:
             self.log.exception("Error while processing message.")
             self.send_message(f"Error: {e}")
