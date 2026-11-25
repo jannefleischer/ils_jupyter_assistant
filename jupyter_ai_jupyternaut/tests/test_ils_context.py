@@ -41,3 +41,13 @@ def test_context_tokens():
     assert context_tokens({"num_ctx": 16384}) == 16384
     assert context_tokens({}) == ils_context.DEFAULT_CONTEXT_TOKENS
     assert context_tokens(None) == ils_context.DEFAULT_CONTEXT_TOKENS
+
+
+def test_input_budget_subtracts_reply_and_fixed_prompt():
+    from jupyter_ai_jupyternaut.jupyternaut.ils_context import input_budget
+
+    full = ils_context.DEFAULT_CONTEXT_TOKENS - ils_context.RESERVED_OUTPUT_TOKENS
+    assert input_budget({}) == full
+    assert input_budget({}, fixed_tokens=10_000) == full - 10_000
+    # small Ollama window: reply reserve capped at a quarter of it
+    assert input_budget({"num_ctx": 16384}) == 16384 - 4096

@@ -29,8 +29,10 @@ from langchain.agents.middleware import (
 )
 from langchain.messages import ToolMessage
 
-# Context window in tokens if the model does not tell us (ILS Qwen3: 128k).
-DEFAULT_CONTEXT_TOKENS = int(os.environ.get("ILS_ASSISTANT_CONTEXT_TOKENS", "128000"))
+# Context window of the ILS deployment (vLLM: 196608 tokens, of which 24576
+# are reserved for the reply, so input is capped at 172032).
+DEFAULT_CONTEXT_TOKENS = int(os.environ.get("ILS_ASSISTANT_CONTEXT_TOKENS", "196608"))
+RESERVED_OUTPUT_TOKENS = int(os.environ.get("ILS_ASSISTANT_OUTPUT_TOKENS", "24576"))
 # Tool result limits (characters). ~40k chars are ~10k tokens.
 MAX_OUTPUT_CHARS = int(os.environ.get("ILS_ASSISTANT_MAX_TOOL_OUTPUT", "40000"))
 MAX_LINE_CHARS = 2000
@@ -111,9 +113,35 @@ def context_tokens(model_args: dict | None) -> int:
         return DEFAULT_CONTEXT_TOKENS
 
 
-def context_middleware(model, model_args: dict | None) -> list:
-    """Middleware for `create_agent`, in order (outermost first)."""
+def fixed_prompt_tokens(system_prompt: str, tools: list) -> int:
+    """Approximate tokens sent with every request besides the messages: the
+    system prompt and the tool schemas (the middleware only counts messages)."""
+    from langchain_core.messages import SystemMessage
+    from langchain_core.messages.utils import count_tokens_approximately
+    from langchain_core.utils.function_calling import convert_to_openai_tool
+
+    schemas = []
+    for t in tools:
+        try:
+            schemas.append(json.dumps(convert_to_openai_tool(t)))
+        except Exception:  # noqa: BLE001
+            schemas.append(str(getattr(t, "description", "")))
+    return count_tokens_approximately(
+        [SystemMessage(str(system_prompt)), SystemMessage("".join(schemas))]
+    )
+
+
+def input_budget(model_args: dict | None, fixed_tokens: int = 0) -> int:
+    """Tokens available for the conversation messages."""
     window = context_tokens(model_args)
+    reserved = min(RESERVED_OUTPUT_TOKENS, window // 4)
+    return max(4000, window - reserved - fixed_tokens)
+
+
+def context_middleware(model, model_args: dict | None, fixed_tokens: int = 0) -> list:
+    """Middleware for `create_agent`, in order (outermost first).
+    `fixed_tokens`: system prompt + tool schemas (see `fixed_prompt_tokens`)."""
+    window = input_budget(model_args, fixed_tokens)
     return [
         limit_tool_output,
         SummarizationMiddleware(
