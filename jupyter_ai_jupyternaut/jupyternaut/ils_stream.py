@@ -4,9 +4,9 @@ Upstream Jupyternaut drops tool calls and mixes reasoning into the reply text
 (see jupyterlab/jupyter-ai#1563, #1682, jupyter-ai-jupyternaut#8). Until there
 is a proper chat component, we render both as plain Markdown/HTML:
 
-- reasoning: collapsed ``<details>`` block ("Gedanken")
+- reasoning: expanded ``<details>`` block ("Gedanken")
 - tool call: one line with the tool name and its command/arguments
-- tool result: collapsed ``<details>`` block with the (truncated) output
+- tool result: expanded ``<details>`` block with the (truncated) output
 
 The decorations only go into the chat message. The agent's memory
 (LangGraph checkpointer) keeps the raw messages, so the model never sees them.
@@ -22,6 +22,10 @@ from typing import Any, AsyncIterator, Optional
 
 SHOW_REASONING = True
 SHOW_TOOLS = True
+# Show reasoning and tool output expanded (`<details open>`); users can
+# still collapse them.
+EXPANDED = True
+_DETAILS = "<details open>" if EXPANDED else "<details>"
 MAX_OUTPUT_CHARS = 3000
 MAX_ARGS_CHARS = 600
 # Seconds between chat updates while streaming. Every update re-renders the
@@ -98,7 +102,7 @@ def format_tool_result(output: Any, label: Optional[str] = None) -> str:
         return f"{icon} *keine Ausgabe*{source}\n\n"
     summary = f"{icon} Ausgabe{source} ({lines} Zeile{'n' if lines != 1 else ''})"
     body = _fence(_truncate(text, MAX_OUTPUT_CHARS))
-    return f"<details><summary>{summary}</summary>\n\n{body}\n\n</details>\n\n"
+    return f"{_DETAILS}<summary>{summary}</summary>\n\n{body}\n\n</details>\n\n"
 
 
 class _FenceTracker:
@@ -199,7 +203,7 @@ class ChatStreamFormatter:
         out = ""
         if not self._in_reasoning:
             out += self._block_start()
-            out += self._emit("<details><summary>💭 Gedanken</summary>\n\n")
+            out += self._emit(f"{_DETAILS}<summary>💭 Gedanken</summary>\n\n")
             self._in_reasoning = True
         return out + self._escape_reasoning(text)
 

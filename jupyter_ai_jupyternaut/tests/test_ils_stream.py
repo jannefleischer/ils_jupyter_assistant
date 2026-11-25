@@ -130,3 +130,13 @@ def test_errors_close_blocks_and_propagate():
         asyncio.run(main())
     md = "".join(got)
     assert "hmm" in md and md.rstrip().endswith("</details>")
+
+
+def test_blocks_are_expanded_by_default():
+    md = _run(ChatStreamFormatter(), [
+        ("reasoning", "hmm"),
+        ("tool_started", "bash", {"command": "ls"}, "a"),
+        ("tool_finished", "out", "a"),
+    ])
+    assert md.count("<details open>") == 2
+    assert "<details>" not in md
