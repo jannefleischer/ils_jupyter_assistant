@@ -22,7 +22,7 @@ from langchain_mcp_adapters.sessions import (
 )
 
 from .chat_models import ChatLiteLLM
-from .ils_stream import ChatStreamFormatter
+from .ils_stream import ChatStreamFormatter, coalesce, finish_on_error
 from .prompt_template import (
     JUPYTERNAUT_SYSTEM_PROMPT_TEMPLATE,
     JupyternautSystemPromptArgs,
@@ -401,6 +401,9 @@ class IlsJupyterAssistantPersona(BasePersona):
                 "username": message.sender
             }
 
+            # ILS: render reasoning and tool calls (see ils_stream.py).
+            fmt = ChatStreamFormatter()
+
             async def create_aiter():
                 # Tracks the assistant text already yielded, so we can emit only
                 # the new suffix from each `messages` event. Some
@@ -409,8 +412,6 @@ class IlsJupyterAssistantPersona(BasePersona):
                 # per-token content-block deltas; prefix-diffing turns either
                 # shape into deltas and prevents re-emitting text.
                 emitted = ""
-                # ILS: render reasoning and tool calls (see ils_stream.py).
-                fmt = ChatStreamFormatter()
                 stream = await agent.astream_events(
                     {"messages": [{"role": "user", "content": message.body}]},
                     {"configurable": context},
@@ -474,7 +475,9 @@ class IlsJupyterAssistantPersona(BasePersona):
                 if closing:
                     yield closing
 
-            response_aiter = create_aiter()
+            # ILS: close open blocks on errors; ~4 chat updates/s instead of
+            # one per token (each update re-renders the whole message).
+            response_aiter = coalesce(finish_on_error(create_aiter(), fmt))
             await self.stream_message(response_aiter)
         except Exception as e:
             self.log.exception("Error while processing message.")
